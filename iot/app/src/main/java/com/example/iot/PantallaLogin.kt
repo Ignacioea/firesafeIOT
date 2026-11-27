@@ -17,7 +17,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
+import com.google.firebase.auth.FirebaseAuth
 
 @Composable
 fun PantallaLogin(onLoginExitoso: (String)-> Unit){
@@ -31,8 +31,6 @@ fun PantallaLogin(onLoginExitoso: (String)-> Unit){
     var correo by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("")}
     var mensajeError by rememberSaveable{mutableStateOf("")}
-    val context = LocalContext.current
-    val dbHelper = remember { DatabaseHelper(context) }
 
     Column(
         modifier = Modifier
@@ -159,17 +157,21 @@ fun PantallaLogin(onLoginExitoso: (String)-> Unit){
                     mensajeError = "Por favor completa tu correo y contraseña"
                     return@Button
                 }
-
-                //Evaluacion de 3 cuentas y asignación de rol
-
-                val rolDetectado = dbHelper.validarLogin(correoLimpio, passLimpia)
-
-                //rol detectado
-                if (rolDetectado != null) {
-                    onLoginExitoso(rolDetectado)
-                } else{
-                    mensajeError = "correo o contraseña incorrectos"
-                }
+                // Validación en la nube con Firebase Authentication
+                FirebaseAuth.getInstance()
+                    .signInWithEmailAndPassword(correoLimpio, passLimpia)
+                    .addOnSuccessListener {
+                        val rolDetectado = when (correoLimpio) {
+                            "user@firesafe.com" -> "USUARIO"
+                            "admin@firesafe.com" -> "ADMINISTRADOR"
+                            "system@firesafe.com" -> "SISTEMA"
+                            else -> "USUARIO"
+                        }
+                        onLoginExitoso(rolDetectado)
+                    }
+                    .addOnFailureListener {
+                        mensajeError = "Correo o contraseña incorrectos"
+                    }
             },
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = colorNaranja),
