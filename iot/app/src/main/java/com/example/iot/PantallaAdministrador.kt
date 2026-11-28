@@ -18,9 +18,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
+import androidx.compose.ui.platform.LocalContext
 
 @Composable
 fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
+    val context = LocalContext.current
 
     // colores
     val colorFondo = Color(0xFFF5F6F8)
@@ -33,7 +35,7 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
     var mostrarConfig by remember { mutableStateOf(false) }
     var mostrarHistorial by remember { mutableStateOf(false) }
     var mostrarCuentas by remember { mutableStateOf(false) }
-
+    var listaUsuarios by remember { mutableStateOf<List<FirebaseHelper.UsuarioRol>>(emptyList()) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -153,7 +155,12 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
 
         //gestión de cuentas
         Surface(
-            onClick = { mostrarCuentas = true },
+            onClick = {
+                FirebaseHelper.obtenerUsuariosRoles { usuarios ->
+                    listaUsuarios = usuarios
+                    mostrarCuentas = true
+                }
+            },
             color = Color.White,
             shape = RoundedCornerShape(16.dp),
             border = BorderStroke(1.dp, colorBordeSuave),
@@ -249,17 +256,24 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
     if (mostrarCuentas) {
         var nuevoCorreo by remember { mutableStateOf("") }
         var nuevaPass by remember { mutableStateOf("") }
+        var rolSeleccionado by remember { mutableStateOf("USUARIO") }
         var mensajeCuenta by remember { mutableStateOf("") }
+        val rolesDisponibles = listOf("USUARIO", "ADMINISTRADOR", "SISTEMA")
 
         AlertDialog(
             onDismissRequest = { mostrarCuentas = false },
-            title = { Text("Gestión de cuentas") },
+            title = { Text("Gestión de cuentas y roles") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Cuentas base activas:", fontWeight = FontWeight.Bold)
-                    Text("• user@firesafe.com — Usuario")
-                    Text("• admin@firesafe.com — Administrador")
-                    Text("• system@firesafe.com — Sistema")
+                    Text("Usuarios registrados:", fontWeight = FontWeight.Bold)
+
+                    if (listaUsuarios.isEmpty()) {
+                        Text("No hay usuarios registrados en Firestore.", fontSize = 12.sp)
+                    } else {
+                        listaUsuarios.forEach { u ->
+                            Text("• ${u.correo} — ${u.rol}", fontSize = 13.sp)
+                        }
+                    }
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                     Text("Registrar nuevo operador:", fontWeight = FontWeight.Bold)
@@ -278,6 +292,29 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        rolesDisponibles.forEach { rol ->
+                            FilterChip(
+                                selected = rolSeleccionado == rol,
+                                onClick = { rolSeleccionado = rol },
+                                label = {
+                                    Text(
+                                        text = when (rol) {
+                                            "ADMINISTRADOR" -> "Admin"
+                                            "SISTEMA" -> "Sistema"
+                                            else -> "Usuario"
+                                        },
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            )
+                        }
+                    }
+
                     if (mensajeCuenta.isNotEmpty()) {
                         Text(
                             text = mensajeCuenta,
@@ -298,16 +335,33 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
                     } else if (errorPass != null) {
                         mensajeCuenta = errorPass
                     } else {
-                        FirebaseAuth.getInstance()
-                            .createUserWithEmailAndPassword(correoLimpio, passLimpia)
+                        val opcionesFirebase = FirebaseAuth.getInstance().app.options
+                        val appSecundaria = try {
+                            com.google.firebase.FirebaseApp.getInstance("CreacionUsuarios")
+                        } catch (e: Exception) {
+                            com.google.firebase.FirebaseApp.initializeApp(
+                                context,
+                                opcionesFirebase,
+                                "CreacionUsuarios"
+                            )
+                        }
+                        val authSecundario = FirebaseAuth.getInstance(appSecundaria)
+
+                        authSecundario.createUserWithEmailAndPassword(correoLimpio, passLimpia)
                             .addOnSuccessListener {
-                                mensajeCuenta = "Cuenta creada correctamente."
-                                nuevoCorreo = ""
-                                nuevaPass = ""
+                                authSecundario.signOut()
+                                FirebaseHelper.guardarRolUsuario(correoLimpio, rolSeleccionado) {
+                                    listaUsuarios = listaUsuarios + FirebaseHelper.UsuarioRol(
+                                        correoLimpio,
+                                        rolSeleccionado
+                                    )
+                                    mensajeCuenta = "Cuenta creada como $rolSeleccionado."
+                                    nuevoCorreo = ""
+                                    nuevaPass = ""
+                                }
                             }
                             .addOnFailureListener {
-
-                                mensajeCuenta = "Error al crear cuenta: ${it.localizedMessage}"
+                                mensajeCuenta = "Error: ${it.localizedMessage}"
                             }
                     }
                 }) {

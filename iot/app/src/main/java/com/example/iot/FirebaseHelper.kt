@@ -76,6 +76,7 @@ object FirebaseHelper {
                 onResultado(lista)
             }
     }
+
     fun limpiarHistorial(onCompletado: () -> Unit) {
         coleccion.get().addOnSuccessListener { snapshot ->
             val batch = db.batch()
@@ -86,5 +87,84 @@ object FirebaseHelper {
                 onCompletado()
             }
         }
+    }
+
+    fun guardarRolUsuario(correo: String, rol: String, onCompletado: () -> Unit) {
+        val datos = hashMapOf(
+            "correo" to correo.trim().lowercase(),
+            "rol" to rol
+        )
+        db.collection("usuarios_roles")
+            .document(correo.trim().lowercase())
+            .set(datos)
+            .addOnSuccessListener { onCompletado() }
+    }
+
+    fun obtenerRolUsuario(correo: String, onResultado: (String) -> Unit) {
+        val correoLimpio = correo.trim().lowercase()
+        db.collection("usuarios_roles")
+            .document(correoLimpio)
+            .get()
+            .addOnSuccessListener { doc ->
+                val rolGuardado = doc.getString("rol")
+                if (rolGuardado != null) {
+                    onResultado(rolGuardado)
+                } else {
+                    // Respaldo para tus 3 cuentas base si aún no están en la colección
+                    val rolPorDefecto = when (correoLimpio) {
+                        "admin@firesafe.com" -> "ADMINISTRADOR"
+                        "system@firesafe.com" -> "SISTEMA"
+                        else -> "USUARIO"
+                    }
+                    onResultado(rolPorDefecto)
+                }
+            }
+            .addOnFailureListener {
+                onResultado("USUARIO")
+            }
+    }
+
+    data class UsuarioRol(
+        val correo: String = "",
+        val rol: String = "USUARIO"
+    )
+
+    fun obtenerUsuariosRoles(onResultado: (List<UsuarioRol>) -> Unit) {
+        val cuentasBase = listOf(
+            UsuarioRol("user@firesafe.com", "USUARIO"),
+            UsuarioRol("admin@firesafe.com", "ADMINISTRADOR"),
+            UsuarioRol("system@firesafe.com", "SISTEMA")
+        )
+
+        db.collection("usuarios_roles")
+            .get()
+            .addOnSuccessListener { snapshot ->
+                val existentes = snapshot.documents.map { doc ->
+                    UsuarioRol(
+                        correo = doc.getString("correo") ?: doc.id,
+                        rol = doc.getString("rol") ?: "USUARIO"
+                    )
+                }
+
+                // Verifica cuáles de las 3 cuentas base aún no están en Firestore y las registra
+                val faltantes = cuentasBase.filter { base ->
+                    existentes.none { it.correo == base.correo }
+                }
+
+                if (faltantes.isNotEmpty()) {
+                    faltantes.forEach { cuenta ->
+                        val datos = hashMapOf(
+                            "correo" to cuenta.correo,
+                            "rol" to cuenta.rol
+                        )
+                        db.collection("usuarios_roles")
+                            .document(cuenta.correo)
+                            .set(datos)
+                    }
+                    onResultado(faltantes + existentes)
+                } else {
+                    onResultado(existentes)
+                }
+            }
     }
 }

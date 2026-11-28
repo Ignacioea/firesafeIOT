@@ -183,13 +183,9 @@ fun PantallaLogin(onLoginExitoso: (String)-> Unit){
                     .addOnSuccessListener {
                         // Reinicia el contador si logra entrar
                         intentosFallidos = 0
-                        val rolDetectado = when (correoLimpio) {
-                            "user@firesafe.com" -> "USUARIO"
-                            "admin@firesafe.com" -> "ADMINISTRADOR"
-                            "system@firesafe.com" -> "SISTEMA"
-                            else -> "USUARIO"
+                        FirebaseHelper.obtenerRolUsuario(correoLimpio) { rolDetectado ->
+                            onLoginExitoso(rolDetectado)
                         }
-                        onLoginExitoso(rolDetectado)
                     }
                     .addOnFailureListener { excepcion ->
                         if (excepcion is FirebaseTooManyRequestsException) {
