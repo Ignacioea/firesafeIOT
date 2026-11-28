@@ -27,6 +27,7 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
     val colorBordeSuave = Color(0xFFE2E8F0)
 
     // Estados para las ventanas emergentes de Administración
+    var listaEventos by remember { mutableStateOf<List<EventoNube>>(emptyList()) }
     var umbralAlarma by remember { mutableIntStateOf(45) }
     var mostrarConfig by remember { mutableStateOf(false) }
     var mostrarHistorial by remember { mutableStateOf(false) }
@@ -110,7 +111,12 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
 
         //historial
         Surface(
-            onClick = { mostrarHistorial = true },
+            onClick = {
+                FirebaseHelper.obtenerHistorial { eventos ->
+                    listaEventos = eventos
+                    mostrarHistorial = true
+                }
+            },
             color = Color.White,
             shape = RoundedCornerShape(16.dp),
             border = BorderStroke(1.dp, colorBordeSuave),
@@ -212,14 +218,29 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
             onDismissRequest = { mostrarHistorial = false },
             title = { Text("Registro de eventos") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("• 10:15 - Acceso Administrador")
-                    Text("• 09:50 - Lectura normal: 28,4 °C")
-                    Text("• 09:30 - Sistema iniciado sin alertas")
+                if (listaEventos.isEmpty()) {
+                    Text("Aún no hay eventos registrados en la nube.")
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listaEventos.forEach { ev ->
+                            Text("• [${ev.fechaHora}] ${ev.usuario}: ${ev.descripcion} (${ev.temperatura} °C)")
+                        }
+                    }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { mostrarHistorial = false }) { Text("Cerrar") }
+            },
+            dismissButton = {
+                if (listaEventos.isNotEmpty()) {
+                    TextButton(onClick = {
+                        FirebaseHelper.limpiarHistorial {
+                            listaEventos = emptyList()
+                        }
+                    }) {
+                        Text("Limpiar historial", color = Color(0xFFD32F2F))
+                    }
+                }
             }
         )
     }

@@ -195,7 +195,15 @@ fun ControlRapido() {
     ) {
         // Botón Alarma
         Surface(
-            onClick = { alarmaEncendida = !alarmaEncendida },
+            onClick = {
+                alarmaEncendida = !alarmaEncendida
+                FirebaseHelper.registrarEventoSiCambio(
+                    descripcion = if (alarmaEncendida) "Alarma activada manualmente" else "Alarma silenciada/apagada",
+                    temperatura = 28.4,
+                    nuevoEstadoAlarma = if (alarmaEncendida) "Activada" else "Apagada",
+                    nuevoEstadoCompuerta = if (compuertasAbiertas) "Abiertas" else "Cerradas"
+                )
+            },
             color = if (alarmaEncendida) colorNaranja else Color.White,
             shape = RoundedCornerShape(20.dp),
             border = BorderStroke(1.dp, if (alarmaEncendida) colorNaranja else colorBordeSuave),
@@ -225,7 +233,15 @@ fun ControlRapido() {
 
         // Botón Compuertas (también cambia a naranja al tocarlo)
         Surface(
-            onClick = { compuertasAbiertas = !compuertasAbiertas },
+            onClick = {
+                compuertasAbiertas = !compuertasAbiertas
+                FirebaseHelper.registrarEventoSiCambio(
+                    descripcion = if (compuertasAbiertas) "Compuertas abiertas (90°)" else "Compuertas cerradas (0°)",
+                    temperatura = 28.4,
+                    nuevoEstadoAlarma = if (alarmaEncendida) "Activada" else "Apagada",
+                    nuevoEstadoCompuerta = if (compuertasAbiertas) "Abiertas" else "Cerradas"
+                )
+            },
             color = if (compuertasAbiertas) colorNaranja else Color.White,
             shape = RoundedCornerShape(20.dp),
             border = BorderStroke(1.dp, if (compuertasAbiertas) colorNaranja else colorBordeSuave),
