@@ -343,3 +343,12 @@ fun CerrarSesion(onClick: () -> Unit){
         )
     }
 }
+//función para ingresar una contraseña segura desde el login
+fun validarPasswordSegura(password: String): String? {
+    if (password.length < 8) return "La contraseña debe tener al menos 8 caracteres."
+    if (!password.any { it.isUpperCase() }) return "Debe incluir al menos una letra mayúscula."
+    if (!password.any { it.isLowerCase() }) return "Debe incluir al menos una letra minúscula."
+    if (!password.any { it.isDigit() }) return "Debe incluir al menos un número."
+    if (!password.any { !it.isLetterOrDigit() }) return "Debe incluir al menos un símbolo (ej. #, !, @)."
+    return null
+}

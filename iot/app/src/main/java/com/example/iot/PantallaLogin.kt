@@ -18,6 +18,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.FirebaseTooManyRequestsException
+import kotlinx.coroutines.delay
 
 @Composable
 fun PantallaLogin(onLoginExitoso: (String)-> Unit){
@@ -31,7 +33,20 @@ fun PantallaLogin(onLoginExitoso: (String)-> Unit){
     var correo by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("")}
     var mensajeError by rememberSaveable{mutableStateOf("")}
-
+    var intentosFallidos by rememberSaveable { mutableIntStateOf(0) }
+    var segundosBloqueo by rememberSaveable { mutableIntStateOf(0) }
+    val estaBloqueado = segundosBloqueo > 0
+    // Cuenta regresiva automática mientras el login esté bloqueado
+    LaunchedEffect(segundosBloqueo) {
+        if (segundosBloqueo > 0) {
+            delay(1000L)
+            segundosBloqueo -= 1
+            if (segundosBloqueo == 0) {
+                intentosFallidos = 0
+                mensajeError = ""
+            }
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -152,15 +167,22 @@ fun PantallaLogin(onLoginExitoso: (String)-> Unit){
                 val correoLimpio = correo.trim().lowercase()
                 val passLimpia = password.trim()
 
-                //validacion de campos vacios
                 if (correoLimpio.isEmpty() || passLimpia.isEmpty()) {
                     mensajeError = "Por favor completa tu correo y contraseña"
                     return@Button
                 }
-                // Validación en la nube con Firebase Authentication
+                val errorPolitica = validarPasswordSegura(passLimpia)
+                if (errorPolitica != null) {
+                    mensajeError = errorPolitica
+                    return@Button
+                }
+
+
                 FirebaseAuth.getInstance()
                     .signInWithEmailAndPassword(correoLimpio, passLimpia)
                     .addOnSuccessListener {
+                        // Reinicia el contador si logra entrar
+                        intentosFallidos = 0
                         val rolDetectado = when (correoLimpio) {
                             "user@firesafe.com" -> "USUARIO"
                             "admin@firesafe.com" -> "ADMINISTRADOR"
@@ -169,18 +191,34 @@ fun PantallaLogin(onLoginExitoso: (String)-> Unit){
                         }
                         onLoginExitoso(rolDetectado)
                     }
-                    .addOnFailureListener {
-                        mensajeError = "Correo o contraseña incorrectos"
+                    .addOnFailureListener { excepcion ->
+                        if (excepcion is FirebaseTooManyRequestsException) {
+                            segundosBloqueo = 30
+                            mensajeError = "Bloqueo de seguridad por múltiples intentos fallidos."
+                        } else {
+                            intentosFallidos += 1
+                            val restantes = 3 - intentosFallidos
+                            if (restantes > 0) {
+                                mensajeError = "Credenciales incorrectas. Te quedan $restantes intento(s)."
+                            } else {
+                                segundosBloqueo = 30
+                                mensajeError = "Has excedido el límite de 3 intentos."
+                            }
+                        }
                     }
             },
+            enabled = !estaBloqueado, // Deshabilita el botón mientras dura el bloqueo
             shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = colorNaranja),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colorNaranja,
+                disabledContainerColor = Color(0xFFB0BEC5)
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
-        ){
+        ) {
             Text(
-                text = "Iniciar sesión",
+                text = if (estaBloqueado) "Bloqueado (${segundosBloqueo}s)" else "Iniciar sesión",
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White

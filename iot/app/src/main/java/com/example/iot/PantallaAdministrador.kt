@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.firebase.auth.FirebaseAuth
 
 @Composable
 fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
@@ -246,17 +247,74 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
     }
 
     if (mostrarCuentas) {
+        var nuevoCorreo by remember { mutableStateOf("") }
+        var nuevaPass by remember { mutableStateOf("") }
+        var mensajeCuenta by remember { mutableStateOf("") }
+
         AlertDialog(
             onDismissRequest = { mostrarCuentas = false },
-            title = { Text("Usuarios y roles") },
+            title = { Text("Gestión de cuentas") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("• usuario@firesafe.com — Usuario")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Cuentas base activas:", fontWeight = FontWeight.Bold)
+                    Text("• user@firesafe.com — Usuario")
                     Text("• admin@firesafe.com — Administrador")
-                    Text("• sistema@firesafe.com — Sistema")
+                    Text("• system@firesafe.com — Sistema")
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    Text("Registrar nuevo operador:", fontWeight = FontWeight.Bold)
+
+                    OutlinedTextField(
+                        value = nuevoCorreo,
+                        onValueChange = { nuevoCorreo = it; mensajeCuenta = "" },
+                        label = { Text("Correo electrónico") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = nuevaPass,
+                        onValueChange = { nuevaPass = it; mensajeCuenta = "" },
+                        label = { Text("Contraseña segura") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (mensajeCuenta.isNotEmpty()) {
+                        Text(
+                            text = mensajeCuenta,
+                            fontSize = 12.sp,
+                            color = if (mensajeCuenta.startsWith("Cuenta")) Color(0xFF1E7E48) else Color(0xFFD32F2F)
+                        )
+                    }
                 }
             },
             confirmButton = {
+                TextButton(onClick = {
+                    val correoLimpio = nuevoCorreo.trim().lowercase()
+                    val passLimpia = nuevaPass.trim()
+                    val errorPass = validarPasswordSegura(passLimpia)
+
+                    if (correoLimpio.isEmpty()) {
+                        mensajeCuenta = "Ingresa un correo válido."
+                    } else if (errorPass != null) {
+                        mensajeCuenta = errorPass
+                    } else {
+                        FirebaseAuth.getInstance()
+                            .createUserWithEmailAndPassword(correoLimpio, passLimpia)
+                            .addOnSuccessListener {
+                                mensajeCuenta = "Cuenta creada correctamente."
+                                nuevoCorreo = ""
+                                nuevaPass = ""
+                            }
+                            .addOnFailureListener {
+
+                                mensajeCuenta = "Error al crear cuenta: ${it.localizedMessage}"
+                            }
+                    }
+                }) {
+                    Text("Crear cuenta")
+                }
+            },
+            dismissButton = {
                 TextButton(onClick = { mostrarCuentas = false }) { Text("Cerrar") }
             }
         )
