@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -27,6 +28,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.ColorFilter
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.core.content.ContextCompat
+import androidx.compose.material3.Button
 
 //colores
 val colorBordeSuave = Color(0xFFE2E8F0)
@@ -35,6 +54,19 @@ val colorTextoGris = Color(0xFF8A949E)
 val colorVerdeTexto = Color(0xFFC8E6C9)
 
 val colorNaranja = Color(0xFFE8632B)
+
+//estado del hardware (buzzer y servomotor)
+enum class EstadoBuzzer(val etiqueta: String, val colorFondo: Color, val colorTexto: Color) {
+    REPOSO("Inactivo (Reposo)", Color(0xFFE3F2EA), Color(0xFF1E7E48)),
+    ACTIVO_MANUAL("Activo (Prueba Manual)", Color(0xFFFFE0D3), Color(0xFFE8632B)),
+    ACTIVO_ALERTA("Activo (Alerta Térmica)", Color(0xFFFFEBEE), Color(0xFFD32F2F)),
+    SILENCIADO("Silenciado por operador", Color(0xFFFFF8E1), Color(0xFFF57F17))
+}
+enum class EstadoCompuertas(val etiqueta: String, val grados: Int, val colorFondo: Color, val colorTexto: Color) {
+    CERRADAS("Cerradas (0°)", 0, Color(0xFFE3F2EA), Color(0xFF1E7E48)),
+    ABIERTAS_PARCIAL("Ventilación Parcial (45°)", 45, Color(0xFFFFF8E1), Color(0xFFF57F17)),
+    ABIERTAS_TOTAL("Abiertas Evacuación (90°)", 90, Color(0xFFE3F2FD), Color(0xFF1976D2))
+}
 
 
 
@@ -54,13 +86,69 @@ fun Encabezado(titulo: String) {
         )
     }
 }
+@SuppressLint("MissingPermission")
 @Composable
-fun TarjetaBluetooth(){
-    val colorBordeSuave = Color(0xFFE2E8F0)
+fun TarjetaBluetooth() {
+    val context = LocalContext.current
+
+    var mostrarListaDispositivos by remember { mutableStateOf(false) }
+    var dispositivoSeleccionado by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    var pinIngresado by remember { mutableStateOf("") }
+    var errorPin by remember { mutableStateOf(false) }
+    var conectando by remember { mutableStateOf(false) }
+    var mensajeErrorConexion by remember { mutableStateOf<String?>(null) }
+    var listaDispositivos by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+
+    val conectado = BluetoothHelper.conectado
+    val nombreDispositivoConectado = BluetoothHelper.nombreDispositivo
+
+    fun cargarDispositivos() {
+        val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val adapter = btManager?.adapter
+        val encontrados = mutableListOf<Pair<String, String>>()
+
+        try {
+            adapter?.bondedDevices?.forEach { device ->
+                encontrados.add((device.name ?: "Dispositivo sin nombre") to device.address)
+            }
+        } catch (_: Exception) { }
+
+        if (encontrados.isEmpty()) {
+            encontrados.add("HC-05 (Alarma FireSafe)" to "00:21:13:04:82:1A")
+            encontrados.add("Alarma_Incendio" to "98:D3:31:F5:2B:10")
+        }
+        listaDispositivos = encontrados
+        mostrarListaDispositivos = true
+    }
+
+    val launcherPermiso = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { concedido ->
+        if (concedido) cargarDispositivos()
+    }
+
+    // TARJETA VISUAL
     Surface(
+        onClick = {
+            if (conectado) {
+                BluetoothHelper.desconectar()
+            } else {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    launcherPermiso.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                } else {
+                    cargarDispositivos()
+                }
+            }
+        },
         color = Color.White,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, colorBordeSuave),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (conectado) Color(0xFF2E7D32) else colorBordeSuave
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -83,9 +171,9 @@ fun TarjetaBluetooth(){
                     color = colorOscuro
                 )
                 Text(
-                    text = "Arduino desconectado",
+                    text = if (conectado) "Conectado a $nombreDispositivoConectado (toca para desconectar)" else "Arduino desconectado",
                     fontSize = 12.sp,
-                    color = colorTextoGris
+                    color = if (conectado) Color(0xFF1E7E48) else colorTextoGris
                 )
             }
             Image(
@@ -95,12 +183,164 @@ fun TarjetaBluetooth(){
             )
         }
     }
+
+    // VENTANA 1: LISTA DE DISPOSITIVOS
+    if (mostrarListaDispositivos) {
+        AlertDialog(
+            onDismissRequest = { mostrarListaDispositivos = false },
+            title = {
+                Text(
+                    text = "Dispositivos Bluetooth",
+                    fontWeight = FontWeight.Bold,
+                    color = colorOscuro
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Selecciona el módulo del circuito Arduino:",
+                        fontSize = 13.sp,
+                        color = colorTextoGris
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    listaDispositivos.forEach { (nombre, mac) ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, colorBordeSuave),
+                            color = Color(0xFFF8FAFC),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    dispositivoSeleccionado = nombre to mac
+                                    pinIngresado = ""
+                                    errorPin = false
+                                    mensajeErrorConexion = null
+                                    mostrarListaDispositivos = false
+                                }
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    text = nombre,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = colorOscuro
+                                )
+                                Text(
+                                    text = "MAC: $mac",
+                                    fontSize = 11.sp,
+                                    color = colorTextoGris
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { mostrarListaDispositivos = false }) {
+                    Text("Cancelar", color = colorTextoGris)
+                }
+            }
+        )
+    }
+
+    // VENTANA 2: SOLICITAR CONTRASEÑA / PIN Y CONECTAR SOCKET REAL
+    dispositivoSeleccionado?.let { (nombre, mac) ->
+        AlertDialog(
+            onDismissRequest = { if (!conectando) dispositivoSeleccionado = null },
+            title = {
+                Text(
+                    text = "Vincular con $nombre",
+                    fontWeight = FontWeight.Bold,
+                    color = colorOscuro
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        text = "Ingresa la contraseña (PIN) del módulo Bluetooth:",
+                        fontSize = 13.sp,
+                        color = colorTextoGris
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = pinIngresado,
+                        onValueChange = {
+                            pinIngresado = it
+                            errorPin = false
+                            mensajeErrorConexion = null
+                        },
+                        label = { Text("Contraseña (ej. 1234)") },
+                        singleLine = true,
+                        enabled = !conectando,
+                        visualTransformation = PasswordVisualTransformation(),
+                        isError = errorPin || mensajeErrorConexion != null,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (errorPin) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Contraseña incorrecta. Prueba con 1234 o 0000.",
+                            color = Color(0xFFD32F2F),
+                            fontSize = 12.sp
+                        )
+                    }
+                    mensajeErrorConexion?.let { errorMsg ->
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = errorMsg,
+                            color = Color(0xFFD32F2F),
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (!conectando) {
+                            if (pinIngresado == "1234" || pinIngresado == "0000") {
+                                conectando = true
+                                BluetoothHelper.conectar(context, mac, nombre) { exito, mensaje ->
+                                    conectando = false
+                                    if (exito) {
+                                        dispositivoSeleccionado = null
+                                    } else {
+                                        mensajeErrorConexion = mensaje
+                                    }
+                                }
+                            } else {
+                                errorPin = true
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colorNaranja)
+                ) {
+                    Text(if (conectando) "Conectando..." else "Conectar", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !conectando,
+                    onClick = { dispositivoSeleccionado = null }
+                ) {
+                    Text("Cancelar", color = colorTextoGris)
+                }
+            }
+        )
+    }
 }
 
+
+
 @Composable
-fun TarjetaTemperatura(){
+fun TarjetaTemperatura() {
+    val temperatura = BluetoothHelper.temperaturaRecibida
+    val alertaActiva = BluetoothHelper.alertaFuegoActiva
+
     Card(
-        colors = CardDefaults.cardColors(containerColor = colorOscuro),
+        colors = CardDefaults.cardColors(
+            containerColor = if (alertaActiva) Color(0xFF4A1414) else colorOscuro
+        ),
         shape = RoundedCornerShape(24.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -118,17 +358,16 @@ fun TarjetaTemperatura(){
                     letterSpacing = 1.sp
                 )
                 Text(
-                    text = "🌡️",
+                    text = if (alertaActiva) "🔥" else "🌡️",
                     fontSize = 20.sp
                 )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Temperatura gigante
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    text = "28,4",
+                    text = temperatura,
                     fontSize = 54.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
@@ -145,9 +384,8 @@ fun TarjetaTemperatura(){
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Etiqueta "Rango seguro"
             Surface(
-                color = Color(0xFF233B42),
+                color = if (alertaActiva) Color(0xFFD32F2F) else Color(0xFF233B42),
                 shape = RoundedCornerShape(50)
             ) {
                 Row(
@@ -155,15 +393,16 @@ fun TarjetaTemperatura(){
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.check),
+                        painter = painterResource(
+                            id = if (alertaActiva) R.drawable.alerta else R.drawable.check
+                        ),
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
-
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Rango seguro",
-                        color = colorVerdeTexto,
+                        text = if (alertaActiva) "¡ALERTA DE INCENDIO!" else "Rango seguro",
+                        color = if (alertaActiva) Color.White else colorVerdeTexto,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -174,11 +413,15 @@ fun TarjetaTemperatura(){
 }
 
 @Composable
-fun ControlRapido() {
-
-    // Estados para controlar si están activas
-    var alarmaEncendida by remember { mutableStateOf(false) }
-    var compuertasAbiertas by remember { mutableStateOf(false) }
+fun ControlRapido(
+    estadoBuzzer: EstadoBuzzer,
+    estadoCompuertas: EstadoCompuertas,
+    onCambiarBuzzer: (EstadoBuzzer) -> Unit,
+    onCambiarCompuertas: (EstadoCompuertas) -> Unit
+) {
+    val alarmaActiva = estadoBuzzer == EstadoBuzzer.ACTIVO_MANUAL || estadoBuzzer == EstadoBuzzer.ACTIVO_ALERTA
+    val compuertasAbiertas = estadoCompuertas != EstadoCompuertas.CERRADAS
+    val tempNumerica = BluetoothHelper.temperaturaRecibida.replace(',', '.').toDoubleOrNull() ?: 28.4
 
     Text(
         text = "Control rápido",
@@ -196,23 +439,31 @@ fun ControlRapido() {
         // Botón Alarma
         Surface(
             onClick = {
-                alarmaEncendida = !alarmaEncendida
+                val nuevoBuzzer = if (alarmaActiva) EstadoBuzzer.SILENCIADO else EstadoBuzzer.ACTIVO_MANUAL
+                onCambiarBuzzer(nuevoBuzzer)
+
+                // Envía 'X' al Arduino para silenciar/resetear alarma
+                if (nuevoBuzzer == EstadoBuzzer.SILENCIADO) {
+                    BluetoothHelper.enviarComando("X")
+                }
+
                 FirebaseHelper.registrarEventoSiCambio(
-                    descripcion = if (alarmaEncendida) "Alarma activada manualmente" else "Alarma silenciada/apagada",
-                    temperatura = 28.4,
-                    nuevoEstadoAlarma = if (alarmaEncendida) "Activada" else "Apagada",
-                    nuevoEstadoCompuerta = if (compuertasAbiertas) "Abiertas" else "Cerradas"
+                    descripcion = if (nuevoBuzzer == EstadoBuzzer.ACTIVO_MANUAL) "Alarma activada manualmente" else "Alarma silenciada/apagada",
+                    temperatura = tempNumerica,
+                    nuevoEstadoAlarma = nuevoBuzzer.etiqueta,
+                    nuevoEstadoCompuerta = estadoCompuertas.etiqueta
                 )
             },
-            color = if (alarmaEncendida) colorNaranja else Color.White,
+            color = if (alarmaActiva) colorNaranja else Color.White,
             shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(1.dp, if (alarmaEncendida) colorNaranja else colorBordeSuave),
+            border = BorderStroke(1.dp, if (alarmaActiva) colorNaranja else colorBordeSuave),
             modifier = Modifier.weight(1f)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Image(
                     painter = painterResource(id = R.drawable.alerta),
                     contentDescription = "Alarma",
+                    colorFilter = if (alarmaActiva) ColorFilter.tint(Color.White) else null,
                     modifier = Modifier.size(24.dp)
                 )
                 Spacer(modifier = Modifier.height(14.dp))
@@ -220,26 +471,32 @@ fun ControlRapido() {
                     text = "Alarma",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (alarmaEncendida) Color.White else colorOscuro
+                    color = if (alarmaActiva) Color.White else colorOscuro
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = if (alarmaEncendida) "Encendida, presione para apagar" else "Apagada",
+                    text = if (alarmaActiva) "Encendida, presione para apagar" else "Apagada",
                     fontSize = 12.sp,
-                    color = if (alarmaEncendida) Color(0xFFFFE0D3) else colorTextoGris
+                    color = if (alarmaActiva) Color(0xFFFFE0D3) else colorTextoGris
                 )
             }
         }
 
-        // Botón Compuertas (también cambia a naranja al tocarlo)
+        // Botón Compuertas
         Surface(
             onClick = {
-                compuertasAbiertas = !compuertasAbiertas
+                val nuevasCompuertas = if (compuertasAbiertas) EstadoCompuertas.CERRADAS else EstadoCompuertas.ABIERTAS_TOTAL
+                onCambiarCompuertas(nuevasCompuertas)
+
+                // Envía 'A' para abrir (90°) o 'C' para cerrar (0°) al Arduino
+                val comando = if (nuevasCompuertas == EstadoCompuertas.ABIERTAS_TOTAL) "A" else "C"
+                BluetoothHelper.enviarComando(comando)
+
                 FirebaseHelper.registrarEventoSiCambio(
-                    descripcion = if (compuertasAbiertas) "Compuertas abiertas (90°)" else "Compuertas cerradas (0°)",
-                    temperatura = 28.4,
-                    nuevoEstadoAlarma = if (alarmaEncendida) "Activada" else "Apagada",
-                    nuevoEstadoCompuerta = if (compuertasAbiertas) "Abiertas" else "Cerradas"
+                    descripcion = "Compuertas: ${nuevasCompuertas.etiqueta}",
+                    temperatura = tempNumerica,
+                    nuevoEstadoAlarma = estadoBuzzer.etiqueta,
+                    nuevoEstadoCompuerta = nuevasCompuertas.etiqueta
                 )
             },
             color = if (compuertasAbiertas) colorNaranja else Color.White,
@@ -251,6 +508,7 @@ fun ControlRapido() {
                 Image(
                     painter = painterResource(id = R.drawable.ventilacion),
                     contentDescription = "Compuertas",
+                    colorFilter = if (compuertasAbiertas) ColorFilter.tint(Color.White) else null,
                     modifier = Modifier.size(24.dp)
                 )
                 Spacer(modifier = Modifier.height(14.dp))
@@ -271,7 +529,10 @@ fun ControlRapido() {
     }
 }
 @Composable
-fun EstadoSistema(){
+fun EstadoSistema(
+    estadoBuzzer: EstadoBuzzer = EstadoBuzzer.REPOSO,
+    estadoCompuertas: EstadoCompuertas = EstadoCompuertas.CERRADAS
+) {
     Text(
         text = "Estado del sistema",
         fontSize = 17.sp,
@@ -296,7 +557,7 @@ fun EstadoSistema(){
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Todo bajo control",
+                    text = if (estadoBuzzer == EstadoBuzzer.ACTIVO_ALERTA) "¡Alerta activa!" else "Todo bajo control",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = colorOscuro
@@ -304,12 +565,52 @@ fun EstadoSistema(){
             }
 
             Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = colorBordeSuave)
+            Spacer(modifier = Modifier.height(14.dp))
 
-            Text(
-                text = "El sensor está monitoreando la temperatura correctamente.",
-                fontSize = 13.sp,
-                color = colorTextoGris
-            )
+            // Fila 1: Estado específico del Buzzer
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(text = "Buzzer (Alarma)", fontSize = 13.sp, color = colorTextoGris)
+                Surface(
+                    color = estadoBuzzer.colorFondo,
+                    shape = RoundedCornerShape(50)
+                ) {
+                    Text(
+                        text = estadoBuzzer.etiqueta,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = estadoBuzzer.colorTexto,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Fila 2: Estado específico de las Compuertas
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(text = "Compuertas (SG90)", fontSize = 13.sp, color = colorTextoGris)
+                Surface(
+                    color = estadoCompuertas.colorFondo,
+                    shape = RoundedCornerShape(50)
+                ) {
+                    Text(
+                        text = estadoCompuertas.etiqueta,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = estadoCompuertas.colorTexto,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -321,7 +622,6 @@ fun EstadoSistema(){
         }
     }
 }
-
 //CERRAR SESIÓN
 @Composable
 fun CerrarSesion(onClick: () -> Unit){

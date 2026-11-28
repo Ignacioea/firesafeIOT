@@ -1,23 +1,15 @@
 package com.example.iot
 
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 @Composable
 fun PantallaUsuario(onCerrarSesion: () -> Unit = {}) {
@@ -25,6 +17,9 @@ fun PantallaUsuario(onCerrarSesion: () -> Unit = {}) {
     // Paleta de colores
     val colorFondo = Color(0xFFF5F6F8)
     val colorOscuro = Color(0xFF152530)
+    //estados de buzzer y compuertas
+    var estadoBuzzer by remember { mutableStateOf(EstadoBuzzer.REPOSO) }
+    var estadoCompuertas by remember { mutableStateOf(EstadoCompuertas.CERRADAS) }
 
     Column(
         modifier = Modifier
@@ -49,12 +44,20 @@ fun PantallaUsuario(onCerrarSesion: () -> Unit = {}) {
         Spacer(modifier = Modifier.height(22.dp))
 
         // sección de control rápido
-        ControlRapido()
+        ControlRapido(
+            estadoBuzzer = estadoBuzzer,
+            estadoCompuertas = estadoCompuertas,
+            onCambiarBuzzer = { estadoBuzzer = it },
+            onCambiarCompuertas = { estadoCompuertas = it }
+        )
 
         Spacer(modifier = Modifier.height(22.dp))
 
         // Estado del sistema
-        EstadoSistema()
+        EstadoSistema(
+            estadoBuzzer = estadoBuzzer,
+            estadoCompuertas = estadoCompuertas
+        )
         Spacer(modifier = Modifier.height(27.dp))
 
         //botón para cerrar sesión

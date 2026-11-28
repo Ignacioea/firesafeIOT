@@ -1,0 +1,148 @@
+package com.example.iot
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothSocket
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.UUID
+
+object BluetoothHelper {
+
+    // UUID estándar SPP (Serial Port Profile) del HC-05
+    private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+
+    private var socket: BluetoothSocket? = null
+    private var outputStream: OutputStream? = null
+    private var inputStream: InputStream? = null
+    private var lecturaJob: Job? = null
+
+    // Estados observables en tiempo real para las 3 pantallas
+    var conectado by mutableStateOf(false)
+    var nombreDispositivo by mutableStateOf("")
+    var temperaturaRecibida by mutableStateOf("28,4")
+    var alertaFuegoActiva by mutableStateOf(false)
+    var ultimoLogRaw by mutableStateOf("Esperando conexión con HC-05...")
+
+    @SuppressLint("MissingPermission")
+    fun conectar(
+        context: Context,
+        mac: String,
+        nombre: String,
+        onResultado: (Boolean, String) -> Unit
+    ) {
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                desconectar()
+                val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+                val adapter = btManager?.adapter
+                val device = adapter?.getRemoteDevice(mac)
+
+                val nuevoSocket = device?.createRfcommSocketToServiceRecord(SPP_UUID)
+                nuevoSocket?.connect()
+
+                socket = nuevoSocket
+                outputStream = nuevoSocket?.outputStream
+                inputStream = nuevoSocket?.inputStream
+
+                withContext(Dispatchers.Main) {
+                    conectado = true
+                    nombreDispositivo = nombre
+                    ultimoLogRaw = "Conectado a $nombre ($mac)"
+                    onResultado(true, "Conectado a $nombre")
+                }
+
+                iniciarEscucha()
+            } catch (t: Throwable) {
+                withContext(Dispatchers.Main) {
+                    conectado = false
+                    nombreDispositivo = ""
+                    ultimoLogRaw = "Error: ${t.message}"
+                    onResultado(false, "No se pudo conectar: ${t.message}")
+                }
+            }
+        }
+    }
+
+    private fun iniciarEscucha() {
+        lecturaJob?.cancel()
+        lecturaJob = CoroutineScope(Dispatchers.IO).launch {
+            val buffer = ByteArray(1024)
+            var acumulado = ""
+
+            while (isActive && conectado) {
+                try {
+                    val bytes = inputStream?.read(buffer) ?: break
+                    if (bytes > 0) {
+                        acumulado += String(buffer, 0, bytes)
+                        while (acumulado.contains("\n")) {
+                            val linea = acumulado.substringBefore("\n").trim()
+                            acumulado = acumulado.substringAfter("\n")
+                            if (linea.isNotEmpty()) {
+                                procesarLineaArduino(linea)
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    withContext(Dispatchers.Main) {
+                        conectado = false
+                        nombreDispositivo = ""
+                        ultimoLogRaw = "Conexión Bluetooth perdida"
+                    }
+                    break
+                }
+            }
+        }
+    }
+
+    private suspend fun procesarLineaArduino(linea: String) {
+        withContext(Dispatchers.Main) {
+            ultimoLogRaw = linea
+
+            // Extrae el número de temperatura de mensajes como "Temp actual: 29.5 °C"
+            val matchTemp = Regex("""(\d+[.,]\d+)""").find(linea)
+            if (matchTemp != null) {
+                temperaturaRecibida = matchTemp.value.replace('.', ',')
+            }
+
+            // Detecta si el Arduino disparó la alerta de incendio
+            if (linea.contains("ALERTA", ignoreCase = true) || linea.contains("INCENDIO", ignoreCase = true)) {
+                alertaFuegoActiva = true
+            } else if (linea.contains("NORMAL", ignoreCase = true) || linea.contains("RESET", ignoreCase = true)) {
+                alertaFuegoActiva = false
+            }
+        }
+    }
+
+    fun enviarComando(comando: String) {
+        if (!conectado) return
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                outputStream?.write(comando.toByteArray())
+                outputStream?.flush()
+            } catch (_: Exception) { }
+        }
+    }
+
+    fun desconectar() {
+        lecturaJob?.cancel()
+        try {
+            inputStream?.close()
+            outputStream?.close()
+            socket?.close()
+        } catch (_: Exception) { }
+        socket = null
+        conectado = false
+        nombreDispositivo = ""
+    }
+}
