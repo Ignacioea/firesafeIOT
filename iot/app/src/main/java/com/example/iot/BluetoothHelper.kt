@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -26,9 +27,16 @@ object BluetoothHelper {
     private var outputStream: OutputStream? = null
     private var inputStream: InputStream? = null
     private var lecturaJob: Job? = null
+    private var reconexionJob: Job? = null
 
+    //datos para la reconexión automática
+    private var appContext: Context? = null
+    private var ultimaMacConectada: String? = null
+    private var ultimoNombreConectado: String? = null
+    private var desconexionManual = false
     // Estados observables en tiempo real para las 3 pantallas
     var conectado by mutableStateOf(false)
+    var reconectando by mutableStateOf(false)
     var nombreDispositivo by mutableStateOf("")
     var temperaturaRecibida by mutableStateOf("28,4")
     var alertaFuegoActiva by mutableStateOf(false)
@@ -44,9 +52,14 @@ object BluetoothHelper {
         nombre: String,
         onResultado: (Boolean, String) -> Unit
     ) {
+        desconexionManual = false
+        reconexionJob?.cancel()
+        appContext = context.applicationContext
+        ultimaMacConectada = mac
+        ultimoNombreConectado = nombre
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                desconectar()
+                cerrarStreamsYSocket()
                 val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
                 val adapter = btManager?.adapter
                 val device = adapter?.getRemoteDevice(mac)
@@ -60,6 +73,7 @@ object BluetoothHelper {
 
                 withContext(Dispatchers.Main) {
                     conectado = true
+                    reconectando = false
                     nombreDispositivo = nombre
                     ultimoLogRaw = "Conectado a $nombre ($mac)"
                     onResultado(true, "Conectado a $nombre")
@@ -102,8 +116,64 @@ object BluetoothHelper {
                         nombreDispositivo = ""
                         ultimoLogRaw = "Conexión Bluetooth perdida"
                     }
+                    // si la caida no fue porque el usuario presionó "desconectar"
+                    if (!desconexionManual){
+                        iniciarReconexionAutomatica()
+                    }
                     break
                 }
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun iniciarReconexionAutomatica() {
+        val mac = ultimaMacConectada ?: return
+        val nombre = ultimoNombreConectado ?: "HC-05"
+        val ctx = appContext ?: return
+
+        reconexionJob?.cancel()
+        reconexionJob = CoroutineScope(Dispatchers.IO).launch {
+            withContext(Dispatchers.Main) {
+                reconectando = true
+                ultimoLogRaw = "Señal perdida. Reintentando conexión con $nombre..."
+            }
+
+            while (isActive && !conectado && !desconexionManual) {
+                delay(4000L) // Espera 4 segundos entre cada intento
+                if (desconexionManual || conectado) break
+
+                try {
+                    cerrarStreamsYSocket()
+                    val btManager = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+                    val adapter = btManager?.adapter
+                    val device = adapter?.getRemoteDevice(mac)
+
+                    val nuevoSocket = device?.createRfcommSocketToServiceRecord(SPP_UUID)
+                    nuevoSocket?.connect()
+
+                    socket = nuevoSocket
+                    outputStream = nuevoSocket?.outputStream
+                    inputStream = nuevoSocket?.inputStream
+
+                    withContext(Dispatchers.Main) {
+                        conectado = true
+                        reconectando = false
+                        nombreDispositivo = nombre
+                        ultimoLogRaw = "Reconectado automáticamente a $nombre"
+                    }
+
+                    iniciarEscucha()
+                    break
+                } catch (_: Throwable) {
+                    withContext(Dispatchers.Main) {
+                        ultimoLogRaw = "Buscando módulo $nombre..."
+                    }
+                }
+            }
+
+            withContext(Dispatchers.Main) {
+                reconectando = false
             }
         }
     }
@@ -148,7 +218,7 @@ object BluetoothHelper {
         }
     }
 
-    fun desconectar() {
+    private fun cerrarStreamsYSocket() {
         lecturaJob?.cancel()
         try {
             inputStream?.close()
@@ -156,7 +226,15 @@ object BluetoothHelper {
             socket?.close()
         } catch (_: Exception) { }
         socket = null
+    }
+    fun desconectar(){
+        desconexionManual = true
+        reconexionJob?.cancel()
+        reconectando = false
+        cerrarStreamsYSocket()
         conectado = false
         nombreDispositivo = ""
+        ultimoLogRaw = "Desconectado manualmente"
+
     }
 }

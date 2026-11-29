@@ -172,10 +172,10 @@ fun TarjetaBluetooth() {
                     color = if (conectado) colorOscuro else colorNaranja
                 )
                 Text(
-                    text = if (conectado) {
-                        "Enlazado a $nombreDispositivoConectado (toca para desconectar)"
-                    } else {
-                        "Toca aquí para vincular el Arduino y activar los controles"
+                    text = when {
+                        conectado -> "Enlazado a $nombreDispositivoConectado (toca para desconectar)"
+                        BluetoothHelper.reconectando -> "Conexión perdida, reconectando automáticamente..."
+                        else -> "Toca aquí para vincular el Arduino y activar los controles"
                     },
                     fontSize = 12.sp,
                     color = if (conectado) Color(0xFF1E7E48) else colorOscuro
