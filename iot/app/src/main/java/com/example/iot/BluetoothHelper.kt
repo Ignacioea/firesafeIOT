@@ -94,6 +94,13 @@ object BluetoothHelper {
     private fun iniciarEscucha() {
         lecturaJob?.cancel()
         lecturaJob = CoroutineScope(Dispatchers.IO).launch {
+            launch {
+                while (isActive && conectado) {
+                    enviarComando("H")
+                    delay(2000L)
+                }
+            }
+
             val buffer = ByteArray(1024)
             var acumulado = ""
 
@@ -188,7 +195,19 @@ object BluetoothHelper {
                 temperaturaRecibida = matchTemp.value.replace('.', ',')
             }
 
-            // Detecta si el Arduino disparó la alerta de incendio
+            // Detecta alertas guardadas en la EEPROM mientras no había conexión
+            if (linea.contains("ALERTA_OFFLINE", ignoreCase = true)) {
+                val tempOffline = matchTemp?.value?.replace(',', '.')?.toDoubleOrNull() ?: 36.0
+                FirebaseHelper.registrarEventoSiCambio(
+                    descripcion = "Alerta recuperada desde memoria EEPROM (ocurrida sin conexión)",
+                    temperatura = tempOffline,
+                    nuevoEstadoAlarma = "Alerta Offline ($tempOffline °C)",
+                    nuevoEstadoCompuerta = estadoCompuertas.etiqueta
+                )
+                return@withContext
+            }
+
+            // Detecta si el Arduino disparó la alerta de incendio en vivo
             if (linea.contains("ALERTA", ignoreCase = true) || linea.contains("INCENDIO", ignoreCase = true)) {
                 alertaFuegoActiva = true
                 estadoBuzzer = EstadoBuzzer.ACTIVO_ALERTA
