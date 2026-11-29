@@ -28,12 +28,12 @@ fun PantallaSistema(onCerrarSesion: () -> Unit = {}) {
     val colorBordeSuave = Color(0xFFE2E8F0)
 
     // Estados para las herramientas técnicas del sistema
-    var offsetCalibracion by remember { mutableFloatStateOf(0.0f) }
+
     var anguloCompuerta by remember { mutableIntStateOf(0) }
     var mensajeLcd by remember { mutableStateOf("FireSafe Activo") }
 
     // Estados para abrir los diálogos al tocar cada opción
-    var mostrarCalibracion by remember { mutableStateOf(false) }
+    var mostrarMonitorSerial by remember { mutableStateOf(false) }
     var mostrarMoverCompuerta by remember { mutableStateOf(false) }
     var mostrarCambiarTexto by remember { mutableStateOf(false) }
 
@@ -65,6 +65,7 @@ fun PantallaSistema(onCerrarSesion: () -> Unit = {}) {
 
         //estado del sistema
         EstadoSistema()
+
         Spacer(modifier = Modifier.height(27.dp))
 
         //Herramientas del sistema
@@ -77,9 +78,9 @@ fun PantallaSistema(onCerrarSesion: () -> Unit = {}) {
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        //calibrar el sensor de temperatura
+        //Monitor Serial
         Surface(
-            onClick = { mostrarCalibracion = true },
+            onClick = { mostrarMonitorSerial = true },
             color = Color.White,
             shape = RoundedCornerShape(16.dp),
             border = BorderStroke(1.dp, colorBordeSuave),
@@ -89,11 +90,11 @@ fun PantallaSistema(onCerrarSesion: () -> Unit = {}) {
                 modifier = Modifier.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(text = "🌡️", fontSize = 20.sp)
+                Text(text = "📟", fontSize = 20.sp)
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "calibrar el sensor de temperatura",
+                        text = "monitor serial (datos raw)",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = colorOscuro
@@ -178,23 +179,35 @@ fun PantallaSistema(onCerrarSesion: () -> Unit = {}) {
         Spacer(modifier = Modifier.height(30.dp))
     }
     //DIÁLOGOS INTERACTIVOS DE HERRAMIENTAS DEL SISTEMA
-    if (mostrarCalibracion) {
+    if (mostrarMonitorSerial) {
         AlertDialog(
-            onDismissRequest = { mostrarCalibracion = false },
-            title = { Text("Calibrar sensor LM35") },
+            onDismissRequest = { mostrarMonitorSerial = false },
+            title = { Text("Monitor Serial (Datos Raw)") },
             text = {
                 Column {
-                    Text("Compensación térmica: ${String.format("%+.1f", offsetCalibracion)} °C")
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Slider(
-                        value = offsetCalibracion,
-                        onValueChange = { offsetCalibracion = it },
-                        valueRange = -5f..5f
+                    Text(
+                        text = "Trama entrante en vivo (9600 baudios):",
+                        fontSize = 12.sp,
+                        color = Color(0xFF8A949E)
                     )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        color = colorOscuro,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "> ${BluetoothHelper.ultimoLogRaw}",
+                            color = Color(0xFF81C784),
+                            fontSize = 13.sp,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { mostrarCalibracion = false }) { Text("Aplicar") }
+                TextButton(onClick = { mostrarMonitorSerial = false }) { Text("Cerrar") }
             }
         )
     }

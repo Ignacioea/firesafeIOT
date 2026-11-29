@@ -189,7 +189,26 @@ object BluetoothHelper {
         withContext(Dispatchers.Main) {
             ultimoLogRaw = linea
 
-            // Extrae el número de temperatura de mensajes como "Temp actual: 29.5 °C"
+            // Valida la trama estructurada con checksum <TEMP:28.4|EST:0|CHK:112>
+            if (linea.startsWith("<") && linea.endsWith(">")) {
+                val contenido = linea.removePrefix("<").removeSuffix(">")
+                val partes = contenido.split("|CHK:")
+                if (partes.size == 2) {
+                    val cuerpo = partes[0]
+                    val chkRecibido = partes[1].toIntOrNull()
+                    val chkCalculado = cuerpo.sumOf { it.code }
+
+                    if (chkRecibido != null && chkRecibido == chkCalculado) {
+                        val matchTemp = Regex("""TEMP:(\d+[.,]\d+)""").find(cuerpo)
+                        if (matchTemp != null) {
+                            temperaturaRecibida = matchTemp.groupValues[1].replace('.', ',')
+                        }
+                    }
+                }
+                return@withContext
+            }
+
+            // Extrae el número de temperatura de mensajes de texto libres (como ALERTA_OFFLINE o 'S')
             val matchTemp = Regex("""(\d+[.,]\d+)""").find(linea)
             if (matchTemp != null) {
                 temperaturaRecibida = matchTemp.value.replace('.', ',')
