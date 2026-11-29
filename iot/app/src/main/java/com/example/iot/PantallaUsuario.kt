@@ -17,9 +17,6 @@ fun PantallaUsuario(onCerrarSesion: () -> Unit = {}) {
     // Paleta de colores
     val colorFondo = Color(0xFFF5F6F8)
     val colorOscuro = Color(0xFF152530)
-    //estados de buzzer y compuertas
-    var estadoBuzzer by remember { mutableStateOf(EstadoBuzzer.REPOSO) }
-    var estadoCompuertas by remember { mutableStateOf(EstadoCompuertas.CERRADAS) }
 
     Column(
         modifier = Modifier
@@ -44,20 +41,12 @@ fun PantallaUsuario(onCerrarSesion: () -> Unit = {}) {
         Spacer(modifier = Modifier.height(22.dp))
 
         // sección de control rápido
-        ControlRapido(
-            estadoBuzzer = estadoBuzzer,
-            estadoCompuertas = estadoCompuertas,
-            onCambiarBuzzer = { estadoBuzzer = it },
-            onCambiarCompuertas = { estadoCompuertas = it }
-        )
+        ControlRapido()
 
         Spacer(modifier = Modifier.height(22.dp))
 
         // Estado del sistema
-        EstadoSistema(
-            estadoBuzzer = estadoBuzzer,
-            estadoCompuertas = estadoCompuertas
-        )
+        EstadoSistema()
         Spacer(modifier = Modifier.height(27.dp))
 
         //botón para cerrar sesión

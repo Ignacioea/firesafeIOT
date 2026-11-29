@@ -37,11 +37,6 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
     var mostrarCuentas by remember { mutableStateOf(false) }
     var listaUsuarios by remember { mutableStateOf<List<FirebaseHelper.UsuarioRol>>(emptyList()) }
 
-    //estados de buzzer y compuertas
-    var estadoBuzzer by remember { mutableStateOf(EstadoBuzzer.REPOSO) }
-    var estadoCompuertas by remember { mutableStateOf(EstadoCompuertas.CERRADAS) }
-
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -65,19 +60,11 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
         Spacer(modifier = Modifier.height(22.dp))
 
         // control rápido
-        ControlRapido(
-            estadoBuzzer = estadoBuzzer,
-            estadoCompuertas = estadoCompuertas,
-            onCambiarBuzzer = { estadoBuzzer = it },
-            onCambiarCompuertas = { estadoCompuertas = it }
-        )
+        ControlRapido()
         Spacer(modifier = Modifier.height(22.dp))
 
         //estado del sistema
-        EstadoSistema(
-            estadoBuzzer = estadoBuzzer,
-            estadoCompuertas = estadoCompuertas
-        )
+        EstadoSistema()
         Spacer(modifier = Modifier.height(27.dp))
 
         // 5. SECCIÓN de administración

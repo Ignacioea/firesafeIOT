@@ -27,11 +27,6 @@ fun PantallaSistema(onCerrarSesion: () -> Unit = {}) {
     val colorOscuro = Color(0xFF152530)
     val colorBordeSuave = Color(0xFFE2E8F0)
 
-    //estados de buzzer y compuertas
-    var estadoBuzzer by remember { mutableStateOf(EstadoBuzzer.REPOSO) }
-    var estadoCompuertas by remember { mutableStateOf(EstadoCompuertas.CERRADAS) }
-
-
     // Estados para las herramientas técnicas del sistema
     var offsetCalibracion by remember { mutableFloatStateOf(0.0f) }
     var anguloCompuerta by remember { mutableIntStateOf(0) }
@@ -65,19 +60,11 @@ fun PantallaSistema(onCerrarSesion: () -> Unit = {}) {
         Spacer(modifier = Modifier.height(22.dp))
 
         // control rápido
-        ControlRapido(
-            estadoBuzzer = estadoBuzzer,
-            estadoCompuertas = estadoCompuertas,
-            onCambiarBuzzer = { estadoBuzzer = it },
-            onCambiarCompuertas = { estadoCompuertas = it }
-        )
+        ControlRapido()
         Spacer(modifier = Modifier.height(22.dp))
 
         //estado del sistema
-        EstadoSistema(
-            estadoBuzzer = estadoBuzzer,
-            estadoCompuertas = estadoCompuertas
-        )
+        EstadoSistema()
         Spacer(modifier = Modifier.height(27.dp))
 
         //Herramientas del sistema

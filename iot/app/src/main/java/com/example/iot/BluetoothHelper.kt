@@ -34,6 +34,9 @@ object BluetoothHelper {
     var alertaFuegoActiva by mutableStateOf(false)
     var ultimoLogRaw by mutableStateOf("Esperando conexión con HC-05...")
 
+    // estado del hardware
+    var estadoBuzzer by mutableStateOf(EstadoBuzzer.REPOSO)
+    var estadoCompuertas by mutableStateOf(EstadoCompuertas.CERRADAS)
     @SuppressLint("MissingPermission")
     fun conectar(
         context: Context,
@@ -118,8 +121,19 @@ object BluetoothHelper {
             // Detecta si el Arduino disparó la alerta de incendio
             if (linea.contains("ALERTA", ignoreCase = true) || linea.contains("INCENDIO", ignoreCase = true)) {
                 alertaFuegoActiva = true
+                estadoBuzzer = EstadoBuzzer.ACTIVO_ALERTA
+                estadoCompuertas = EstadoCompuertas.ABIERTAS_TOTAL
+
+                val tempNumerica = temperaturaRecibida.replace(',', '.').toDoubleOrNull() ?: 36.0
+                FirebaseHelper.registrarEventoSiCambio(
+                    descripcion = "Alerta automática por alta temperatura (Umbral superado)",
+                    temperatura = tempNumerica,
+                    nuevoEstadoAlarma = EstadoBuzzer.ACTIVO_ALERTA.etiqueta,
+                    nuevoEstadoCompuerta = EstadoCompuertas.ABIERTAS_TOTAL.etiqueta
+                )
             } else if (linea.contains("NORMAL", ignoreCase = true) || linea.contains("RESET", ignoreCase = true)) {
                 alertaFuegoActiva = false
+                estadoBuzzer = EstadoBuzzer.REPOSO
             }
         }
     }
