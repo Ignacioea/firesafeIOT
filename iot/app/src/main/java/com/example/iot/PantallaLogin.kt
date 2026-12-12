@@ -20,7 +20,8 @@ import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.FirebaseTooManyRequestsException
 import kotlinx.coroutines.delay
-
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
 @Composable
 fun PantallaLogin(onLoginExitoso: (String)-> Unit){
     //paleta de colores
@@ -37,16 +38,19 @@ fun PantallaLogin(onLoginExitoso: (String)-> Unit){
     var segundosBloqueo by rememberSaveable { mutableIntStateOf(0) }
     val estaBloqueado = segundosBloqueo > 0
     // Cuenta regresiva automática mientras el login esté bloqueado
-    LaunchedEffect(segundosBloqueo) {
-        if (segundosBloqueo > 0) {
-            delay(1000L)
-            segundosBloqueo -= 1
-            if (segundosBloqueo == 0) {
-                intentosFallidos = 0
-                mensajeError = ""
-            }
-        }
+    val context = LocalContext.current
+    val prefsBloqueo = remember {
+        context.getSharedPreferences("FireSafe_BloqueoUsuarios", Context.MODE_PRIVATE)
     }
+
+// Revisa en tiempo real si el correo escrito actualmente está bloqueado (>= 3 intentos)
+    val correoActualLimpio = correo.trim().lowercase()
+    var contadorTrigger by remember { mutableIntStateOf(0) } // Fuerza recomposición al actualizar prefs
+    val intentosUsuarioActual = remember(correoActualLimpio, contadorTrigger) {
+        if (correoActualLimpio.isEmpty()) 0
+        else prefsBloqueo.getInt("intentos_$correoActualLimpio", 0)
+    }
+    val usuarioActualBloqueado = intentosUsuarioActual >= 3
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -167,43 +171,63 @@ fun PantallaLogin(onLoginExitoso: (String)-> Unit){
                 val correoLimpio = correo.trim().lowercase()
                 val passLimpia = password.trim()
 
+                // 1. Validación de campos vacíos
                 if (correoLimpio.isEmpty() || passLimpia.isEmpty()) {
                     mensajeError = "Por favor completa tu correo y contraseña"
                     return@Button
                 }
+
+                // 2. Verificar si ESTE correo específico ya alcanzó los 3 intentos fallidos
+                val intentosPrevios = prefsBloqueo.getInt("intentos_$correoLimpio", 0)
+                if (intentosPrevios >= 3) {
+                    mensajeError = "La cuenta ($correoLimpio) está bloqueada por exceder los 3 intentos permitidos."
+                    return@Button
+                }
+
+                // 3. Validación de política de contraseña segura
                 val errorPolitica = validarPasswordSegura(passLimpia)
                 if (errorPolitica != null) {
                     mensajeError = errorPolitica
                     return@Button
                 }
 
-
+                // 4. Autenticación con Firebase Authentication
                 FirebaseAuth.getInstance()
                     .signInWithEmailAndPassword(correoLimpio, passLimpia)
                     .addOnSuccessListener {
-                        // Reinicia el contador si logra entrar
-                        intentosFallidos = 0
+                        // Reinicia los intentos de ESTE usuario al entrar correctamente
+                        prefsBloqueo.edit().putInt("intentos_$correoLimpio", 0).apply()
+                        contadorTrigger++
+
                         FirebaseHelper.obtenerRolUsuario(correoLimpio) { rolDetectado ->
-                            onLoginExitoso(rolDetectado)
+                            if (rolDetectado != null) {
+                                onLoginExitoso(rolDetectado)
+                            } else {
+                                FirebaseAuth.getInstance().signOut()
+                                mensajeError = "Esta cuenta ha sido revocada por el administrador."
+                            }
                         }
                     }
                     .addOnFailureListener { excepcion ->
                         if (excepcion is FirebaseTooManyRequestsException) {
-                            segundosBloqueo = 30
-                            mensajeError = "Bloqueo de seguridad por múltiples intentos fallidos."
+                            prefsBloqueo.edit().putInt("intentos_$correoLimpio", 3).apply()
+                            contadorTrigger++
+                            mensajeError = "Cuenta bloqueada por múltiples intentos fallidos."
                         } else {
-                            intentosFallidos += 1
-                            val restantes = 3 - intentosFallidos
+                            val nuevosIntentos = intentosPrevios + 1
+                            prefsBloqueo.edit().putInt("intentos_$correoLimpio", nuevosIntentos).apply()
+                            contadorTrigger++
+
+                            val restantes = 3 - nuevosIntentos
                             if (restantes > 0) {
-                                mensajeError = "Credenciales incorrectas. Te quedan $restantes intento(s)."
+                                mensajeError = "Credenciales incorrectas para $correoLimpio. Te quedan $restantes intento(s)."
                             } else {
-                                segundosBloqueo = 30
-                                mensajeError = "Has excedido el límite de 3 intentos."
+                                mensajeError = "Cuenta bloqueada definitivamente tras 3 intentos fallidos."
                             }
                         }
                     }
             },
-            enabled = !estaBloqueado, // Deshabilita el botón mientras dura el bloqueo
+            enabled = !usuarioActualBloqueado, // Se deshabilita SOLO si el correo escrito está bloqueado
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = colorNaranja,
@@ -214,7 +238,7 @@ fun PantallaLogin(onLoginExitoso: (String)-> Unit){
                 .height(52.dp)
         ) {
             Text(
-                text = if (estaBloqueado) "Bloqueado (${segundosBloqueo}s)" else "Iniciar sesión",
+                text = if (usuarioActualBloqueado) "Cuenta bloqueada" else "Iniciar sesión",
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White

@@ -1,5 +1,6 @@
 package com.example.iot
 
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -12,19 +13,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
-import androidx.compose.ui.platform.LocalContext
 
 @Composable
 fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
-    val context = LocalContext.current
-
-    // colores
+    // Colores
     val colorFondo = Color(0xFFF5F6F8)
     val colorOscuro = Color(0xFF152530)
     val colorBordeSuave = Color(0xFFE2E8F0)
@@ -35,6 +35,9 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
     var mostrarConfig by remember { mutableStateOf(false) }
     var mostrarHistorial by remember { mutableStateOf(false) }
     var mostrarCuentas by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val rolesDisponibles = listOf("USUARIO", "ADMINISTRADOR", "SISTEMA")
     var listaUsuarios by remember { mutableStateOf<List<FirebaseHelper.UsuarioRol>>(emptyList()) }
 
     Column(
@@ -51,23 +54,23 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
         Encabezado("Administrador")
         Spacer(modifier = Modifier.height(14.dp))
 
-        //conexión bluetooth
+        // Conexión bluetooth
         TarjetaBluetooth()
         Spacer(modifier = Modifier.height(16.dp))
 
-        // tarjeta de temperatura
+        // Tarjeta de temperatura
         TarjetaTemperatura()
         Spacer(modifier = Modifier.height(22.dp))
 
-        // control rápido
+        // Control rápido
         ControlRapido()
         Spacer(modifier = Modifier.height(22.dp))
 
-        //estado del sistema
+        // Estado del sistema
         EstadoSistema()
         Spacer(modifier = Modifier.height(27.dp))
 
-        // 5. SECCIÓN de administración
+        // Sección de administración
         Text(
             text = "Administración",
             fontSize = 17.sp,
@@ -77,7 +80,7 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        //configuración
+        // Configuración
         Surface(
             onClick = { mostrarConfig = true },
             color = Color.White,
@@ -91,13 +94,13 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.configuraciones),
-                    contentDescription = "Gestión de cuentas",
+                    contentDescription = "Configuración",
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "configuración",
+                        text = "Configuración",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = colorOscuro
@@ -113,7 +116,7 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        //historial
+        // Historial
         Surface(
             onClick = {
                 FirebaseHelper.obtenerHistorial { eventos ->
@@ -132,7 +135,7 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.reloj),
-                    contentDescription = "Gestión de cuentas",
+                    contentDescription = "Historial",
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(modifier = Modifier.width(14.dp))
@@ -154,7 +157,7 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        //gestión de cuentas
+        // Gestión de cuentas
         Surface(
             onClick = {
                 FirebaseHelper.obtenerUsuariosRoles { usuarios ->
@@ -195,12 +198,12 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
 
         Spacer(modifier = Modifier.height(27.dp))
 
-        // cerrar sesión
-        CerrarSesion (onClick = onCerrarSesion)
+        // Cerrar sesión
+        CerrarSesion(onClick = onCerrarSesion)
         Spacer(modifier = Modifier.height(30.dp))
     }
 
-    //Dialogos al tocar cada opción
+    // dialogos al seleccionar cada opción
     if (mostrarConfig) {
         AlertDialog(
             onDismissRequest = { mostrarConfig = false },
@@ -259,20 +262,63 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
         var nuevaPass by remember { mutableStateOf("") }
         var rolSeleccionado by remember { mutableStateOf("USUARIO") }
         var mensajeCuenta by remember { mutableStateOf("") }
-        val rolesDisponibles = listOf("USUARIO", "ADMINISTRADOR", "SISTEMA")
+
+        // Lee qué correos tienen >= 3 intentos fallidos en SharedPreferences
+        val prefsBloqueo = remember {
+            context.getSharedPreferences("FireSafe_BloqueoUsuarios", Context.MODE_PRIVATE)
+        }
+        var refrescarBloqueos by remember { mutableIntStateOf(0) }
+        val cuentasBloqueadas = remember(refrescarBloqueos) {
+            prefsBloqueo.all
+                .filter { (clave, valor) -> clave.startsWith("intentos_") && (valor as? Int ?: 0) >= 3 }
+                .keys
+                .map { it.removePrefix("intentos_") }
+        }
 
         AlertDialog(
-            onDismissRequest = { mostrarCuentas = false },
-            title = { Text("Gestión de cuentas y roles") },
+            onDismissRequest = {
+                mostrarCuentas = false
+                mensajeCuenta = ""
+            },
+            title = { Text("Gestión de cuentas") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Usuarios registrados:", fontWeight = FontWeight.Bold)
+                    Text("Cuentas registradas:", fontWeight = FontWeight.Bold)
+                    listaUsuarios.forEach { u ->
+                        Text("• ${u.correo} — ${u.rol}", fontSize = 13.sp)
+                    }
 
-                    if (listaUsuarios.isEmpty()) {
-                        Text("No hay usuarios registrados en Firestore.", fontSize = 12.sp)
-                    } else {
-                        listaUsuarios.forEach { u ->
-                            Text("• ${u.correo} — ${u.rol}", fontSize = 13.sp)
+                    // Desbloqueo individual de cuentas bloqueadas
+                    if (cuentasBloqueadas.isNotEmpty()) {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        Text(
+                            text = "Cuentas bloqueadas (3 intentos):",
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFD32F2F)
+                        )
+                        cuentasBloqueadas.forEach { correoBloqueado ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = correoBloqueado,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = {
+                                        prefsBloqueo.edit()
+                                            .remove("intentos_$correoBloqueado")
+                                            .apply()
+                                        refrescarBloqueos++
+                                        mensajeCuenta = "Cuenta $correoBloqueado desbloqueada."
+                                    }
+                                ) {
+                                    Text("Desbloquear", color = Color(0xFFE8632B), fontSize = 12.sp)
+                                }
+                            }
                         }
                     }
 
@@ -281,37 +327,30 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
 
                     OutlinedTextField(
                         value = nuevoCorreo,
-                        onValueChange = { nuevoCorreo = it; mensajeCuenta = "" },
+                        onValueChange = { nuevoCorreo = it },
                         label = { Text("Correo electrónico") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+
                     OutlinedTextField(
                         value = nuevaPass,
-                        onValueChange = { nuevaPass = it; mensajeCuenta = "" },
-                        label = { Text("Contraseña segura") },
+                        onValueChange = { nuevaPass = it },
+                        label = { Text("Contraseña") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
 
+                    Text("Rol asignado:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        rolesDisponibles.forEach { rol ->
+                        rolesDisponibles.forEach { rol: String ->
                             FilterChip(
                                 selected = rolSeleccionado == rol,
                                 onClick = { rolSeleccionado = rol },
-                                label = {
-                                    Text(
-                                        text = when (rol) {
-                                            "ADMINISTRADOR" -> "Admin"
-                                            "SISTEMA" -> "Sistema"
-                                            else -> "Usuario"
-                                        },
-                                        fontSize = 11.sp
-                                    )
-                                }
+                                label = { Text(rol, fontSize = 11.sp) }
                             )
                         }
                     }
@@ -319,8 +358,8 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
                     if (mensajeCuenta.isNotEmpty()) {
                         Text(
                             text = mensajeCuenta,
-                            fontSize = 12.sp,
-                            color = if (mensajeCuenta.startsWith("Cuenta")) Color(0xFF1E7E48) else Color(0xFFD32F2F)
+                            color = Color(0xFFE8632B),
+                            fontSize = 12.sp
                         )
                     }
                 }
@@ -338,9 +377,9 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
                     } else {
                         val opcionesFirebase = FirebaseAuth.getInstance().app.options
                         val appSecundaria = try {
-                            com.google.firebase.FirebaseApp.getInstance("CreacionUsuarios")
+                            FirebaseApp.getInstance("CreacionUsuarios")
                         } catch (e: Exception) {
-                            com.google.firebase.FirebaseApp.initializeApp(
+                            FirebaseApp.initializeApp(
                                 context,
                                 opcionesFirebase,
                                 "CreacionUsuarios"
@@ -352,10 +391,7 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
                             .addOnSuccessListener {
                                 authSecundario.signOut()
                                 FirebaseHelper.guardarRolUsuario(correoLimpio, rolSeleccionado) {
-                                    listaUsuarios = listaUsuarios + FirebaseHelper.UsuarioRol(
-                                        correoLimpio,
-                                        rolSeleccionado
-                                    )
+                                    listaUsuarios = listaUsuarios + FirebaseHelper.UsuarioRol(correoLimpio, rolSeleccionado)
                                     mensajeCuenta = "Cuenta creada como $rolSeleccionado."
                                     nuevoCorreo = ""
                                     nuevaPass = ""
@@ -370,7 +406,12 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
                 }
             },
             dismissButton = {
-                TextButton(onClick = { mostrarCuentas = false }) { Text("Cerrar") }
+                TextButton(onClick = {
+                    mostrarCuentas = false
+                    mensajeCuenta = ""
+                }) {
+                    Text("Cerrar")
+                }
             }
         )
     }
