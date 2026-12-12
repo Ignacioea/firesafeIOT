@@ -38,6 +38,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.OutlinedTextField
@@ -441,10 +442,10 @@ fun ControlRapido() {
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Botón Alarma (Solo clicable si hay BT y la alarma está activa)
+        // Botón Alarma (Solo clicable para apagar/silenciar cuando está activa)
         Surface(
             onClick = {
-                if (conectado && alarmaActiva) {
+                if (alarmaActiva) {
                     BluetoothHelper.estadoBuzzer = EstadoBuzzer.SILENCIADO
                     BluetoothHelper.enviarComando("X")
 
@@ -456,13 +457,11 @@ fun ControlRapido() {
                     )
                 }
             },
-            enabled = conectado && alarmaActiva,
-            color = if (alarmaActiva && conectado) colorNaranja else Color.White,
+            enabled = alarmaActiva,
+            color = if (alarmaActiva) colorNaranja else Color.White,
             shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(1.dp, if (alarmaActiva && conectado) colorNaranja else colorBordeSuave),
-            modifier = Modifier
-                .weight(1f)
-                .alpha(if (conectado) 1f else 0.45f)
+            border = BorderStroke(1.dp, if (alarmaActiva) colorNaranja else colorBordeSuave),
+            modifier = Modifier.weight(1f)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Image(
@@ -475,36 +474,40 @@ fun ControlRapido() {
                     text = "Alarma",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (alarmaActiva && conectado) Color.White else colorOscuro
+                    color = if (alarmaActiva) Color.White else colorOscuro
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = when {
-                        !conectado -> "Requiere conexión BT"
-                        alarmaActiva -> "Encendida, presione para apagar"
-                        else -> "En espera (automática)"
-                    },
+                    text = if (alarmaActiva) "Encendida, presione para apagar" else "En espera (automática)",
                     fontSize = 12.sp,
-                    color = if (alarmaActiva && conectado) Color(0xFFFFE0D3) else colorTextoGris
+                    color = if (alarmaActiva) Color(0xFFFFE0D3) else colorTextoGris
                 )
             }
         }
 
         // Botón Compuertas (Solo clicable si hay BT)
         Surface(
+
             onClick = {
-                if (!conectado) return@Surface
-                val nuevasCompuertas = if (compuertasAbiertas) EstadoCompuertas.CERRADAS else EstadoCompuertas.ABIERTAS_TOTAL
-                BluetoothHelper.estadoCompuertas = nuevasCompuertas
+                if (!BluetoothHelper.conectado) return@Surface
 
-                val comando = if (nuevasCompuertas == EstadoCompuertas.ABIERTAS_TOTAL) "A" else "C"
+                val nuevoEstado = if (compuertasAbiertas) {
+                    EstadoCompuertas.CERRADAS
+                } else {
+                    EstadoCompuertas.ABIERTAS_TOTAL
+                }
+                val comando = if (nuevoEstado == EstadoCompuertas.ABIERTAS_TOTAL) "A" else "C"
+
+                // Mueve el servomotor por Bluetooth de inmediato
                 BluetoothHelper.enviarComando(comando)
+                BluetoothHelper.estadoCompuertas = nuevoEstado
 
+                // Guarda en Firestore si hay red, o encola localmente si no hay Internet
                 FirebaseHelper.registrarEventoSiCambio(
-                    descripcion = "Compuertas: ${nuevasCompuertas.etiqueta}",
+                    descripcion = "Compuertas: ${nuevoEstado.etiqueta}",
                     temperatura = tempNumerica,
-                    nuevoEstadoAlarma = BluetoothHelper.estadoBuzzer.etiqueta,
-                    nuevoEstadoCompuerta = nuevasCompuertas.etiqueta
+                    nuevoEstadoAlarma = estadoBuzzer.etiqueta,
+                    nuevoEstadoCompuerta = nuevoEstado.etiqueta
                 )
             },
             enabled = conectado,
@@ -665,4 +668,86 @@ fun validarPasswordSegura(password: String): String? {
     if (!password.any { it.isDigit() }) return "Debe incluir al menos un número."
     if (!password.any { !it.isLetterOrDigit() }) return "Debe incluir al menos un símbolo (ej. #, !, @)."
     return null
+}
+// banner de sincronización offline
+@Composable
+fun BannerSincronizacionOffline() {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        FirebaseHelper.inicializar(context)
+    }
+
+    val pendientes = FirebaseHelper.eventosPendientesSync
+    val ordenPendiente = FirebaseHelper.ordenPendienteTexto
+    val confirmacion = FirebaseHelper.mensajeSyncConfirmacion
+    val sinRed = FirebaseHelper.sinInternet
+
+    // Banner de cuando hay datos u órdenes retenidas sin Internet
+    if (sinRed || pendientes > 0 || ordenPendiente.isNotEmpty()) {
+        Surface(
+            color = Color(0xFFFFF8E1),
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, Color(0xFFFFB300)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp)
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = if (sinRed) "Modo Offline (Sin conexión a Internet)" else "Datos locales listos para sincronizar",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFE65100)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = buildString {
+                        append("• $pendientes evento(s) almacenado(s) localmente en el dispositivo.")
+                        if (ordenPendiente.isNotEmpty()) {
+                            append("\n• Orden diferida en cola: $ordenPendiente (se evaluará al volver la red).")
+                        }
+                    },
+                    fontSize = 12.sp,
+                    color = Color(0xFF4E342E)
+                )
+                if (!sinRed && (pendientes > 0 || ordenPendiente.isNotEmpty())) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    TextButton(
+                        onClick = { FirebaseHelper.sincronizarPendientesAlVolverRed() },
+                        contentPadding = PaddingValues(0.dp)
+                    ) {
+                        Text("Sincronizar ahora", color = Color(0xFFE8632B), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    // Banner verde de confirmación cuando se completa la sincronización
+    if (confirmacion.isNotEmpty()) {
+        Surface(
+            color = Color(0xFFE8F5E9),
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, Color(0xFF43A047)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "✅ $confirmacion",
+                    fontSize = 12.sp,
+                    color = Color(0xFF1B5E20),
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { FirebaseHelper.mensajeSyncConfirmacion = "" }) {
+                    Text("OK", color = Color(0xFF1B5E20), fontSize = 12.sp)
+                }
+            }
+        }
+    }
 }
