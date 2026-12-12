@@ -58,6 +58,9 @@ fun PantallaSistema(onCerrarSesion: () -> Unit = {}) {
         BannerSincronizacionOffline()
         Spacer(modifier = Modifier.height(16.dp))
 
+        BannerContingenciaBluetooth()
+        Spacer(modifier = Modifier.height(16.dp))
+
         //tarjeta de temperatura
         TarjetaTemperatura()
         Spacer(modifier = Modifier.height(22.dp))

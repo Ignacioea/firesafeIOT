@@ -61,6 +61,9 @@ fun PantallaAdmin(onCerrarSesion: () -> Unit = {}) {
         BannerSincronizacionOffline()
         Spacer(modifier = Modifier.height(16.dp))
 
+        BannerContingenciaBluetooth()
+        Spacer(modifier = Modifier.height(16.dp))
+
         // Tarjeta de temperatura
         TarjetaTemperatura()
         Spacer(modifier = Modifier.height(22.dp))

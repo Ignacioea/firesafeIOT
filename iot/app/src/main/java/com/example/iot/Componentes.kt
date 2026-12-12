@@ -751,3 +751,34 @@ fun BannerSincronizacionOffline() {
         }
     }
 }
+
+@Composable
+fun BannerContingenciaBluetooth() {
+    if (BluetoothHelper.reconectando) {
+        Surface(
+            color = Color(0xFFFFEBEE),
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.5.dp, Color(0xFFD32F2F)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp)
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = "Modo Contingencia Activo — Enlace Bluetooth perdido",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFB71C1C)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "• Reconectando automáticamente cada 4s...\n" +
+                            "• Arduino operando en modo autónomo y respaldo de la información en la memoria interna del arduino.\n" +
+                            "• En sitio, use el pulsador físico para silenciar la alarma.",
+                    fontSize = 12.sp,
+                    color = Color(0xFF4E342E)
+                )
+            }
+        }
+    }
+}
